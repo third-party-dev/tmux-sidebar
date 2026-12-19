@@ -3,8 +3,7 @@
 #   docker run --rm -t -v "$PWD/demo/out:/out" tmux-sidebar-demo
 FROM golang:1.25-bookworm AS build
 WORKDIR /src
-COPY go.mod VERSION *.go ./
-COPY conf ./conf
+COPY src/ ./
 RUN CGO_ENABLED=0 go build -o /tmux-sidebar .
 
 FROM debian:trixie-slim

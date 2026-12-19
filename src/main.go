@@ -137,7 +137,7 @@ func main() {
 	// poller
 	go func() {
 		for {
-			s, e := tm.Snapshot()
+			s, e := tm.Snapshot(siblingTTYs())
 			p, _ := outTm.run("show-options", "-gv", "prefix")
 			mu.Lock()
 			prefix = p
@@ -238,6 +238,25 @@ func handleEscape(in *bufio.Reader, poke func()) {
 		}
 		poke()
 	}
+}
+
+// siblingTTYs returns the ttys of all panes in this sidebar's outer window. The
+// inner tmux client running in the work pane has exactly that pane's tty, which
+// identifies it even when other terminals are attached to the same inner server.
+func siblingTTYs() map[string]bool {
+	p := os.Getenv("TMUX_PANE")
+	if p == "" {
+		return nil
+	}
+	out, err := outTm.run("list-panes", "-t", p, "-F", "#{pane_tty}")
+	if err != nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, l := range lines(out) {
+		set[l] = true
+	}
+	return set
 }
 
 func build(width int) []row {

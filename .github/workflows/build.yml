@@ -1,6 +1,7 @@
 name: build
 
 # Build and check on every push to the "publish" branch.
+# Uses ./build.sh, so CI builds exactly the same targets as a local build.
 on:
   push:
     branches: [publish]
@@ -12,25 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        goarch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l .)"
-      - name: vet
-        run: go vet ./...
-      - name: build linux/${{ matrix.goarch }}
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: ${{ matrix.goarch }}
-        run: go build -trimpath -ldflags "-s -w" -o tmux-sidebar-linux-${{ matrix.goarch }} .
+      - name: build all targets (gofmt, vet, cross-compile)
+        run: ./build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: tmux-sidebar-linux-${{ matrix.goarch }}
-          path: tmux-sidebar-linux-${{ matrix.goarch }}
+          name: tmux-sidebar-binaries
+          path: dist/tmux-sidebar-*

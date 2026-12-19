@@ -4,7 +4,7 @@ A mouse-driven sidebar for tmux: it lists the sessions, windows and panes of a t
 server, and clicking an entry switches the server there. `tmux-sidebar start` nests a
 "work" tmux inside a "management" tmux, with the sidebar on the left and the work tmux
 on the right. Detach from the management tmux and reattach later to the same screen.
-Go, stdlib only, Linux (shells out to the `tmux` CLI).
+Go, stdlib only; Linux, macOS and FreeBSD (shells out to the `tmux` CLI).
 
 ![tmux-sidebar demo](assets/demo.gif)
 
@@ -38,16 +38,30 @@ Precedence: flag > environment > default. Booleans accept 1/true/0/false.
 Creates the management tmux (outer server, session `mgmt`): sidebar on the left,
 `tmux attach` to the inner server on the right (created with session `main` if
 absent). If the outer session already exists it just attaches. The built-in outer
-config (`conf/outer.tmux.conf`, embedded in the binary) uses prefix Ctrl+A so the
+config (`src/conf/outer.tmux.conf`, embedded in the binary) uses prefix Ctrl+A so the
 inner tmux keeps Ctrl+B: `Ctrl+A d` detach, `Ctrl+A q` kill, `Ctrl+A Left/Right` change pane.
 
 `restart` takes the same options as `start`: it kills the `--outer` server (the inner server and its sessions are untouched) and then starts afresh. Run it from outside the outer tmux; from inside it refuses, since it would kill itself.
 
 ## Build
-`./build.sh` builds inside a container (docker or podman; no Go needed on the host) and writes
-`./tmux-sidebar`. It runs gofmt and `go vet` first. `GOARCH=arm64 ./build.sh` cross-builds
-`./tmux-sidebar-linux-arm64`. Overrides: `CONTAINER_ENGINE`, `GO_IMAGE`.
-With Go installed, `go build -o tmux-sidebar .` also works.
+`./build.sh` builds inside a container (docker or podman; no Go needed on the host). Go
+cross-compiles every target from the one container, and all binaries land in `dist/` as
+`dist/tmux-sidebar-<os>-<arch>`. It also packs each binary into
+`dist/release/tmux-sidebar-vX.Y.Z-<os>-<arch>.tar.gz` and writes `dist/release/SHA256SUMS`;
+`dist/release/` is exactly what a release publishes. It runs gofmt and `go vet` first.
+
+    ./build.sh                    # all 16 targets (about 40 s)
+    ./build.sh host               # this machine only -> dist/tmux-sidebar
+    ./build.sh linux              # a group: linux, macos (or darwin), freebsd
+    ./build.sh linux/arm64 macos/arm64    # individual targets
+    ./build.sh -l                 # list targets
+
+Targets: linux amd64, arm64, arm, 386, riscv64, ppc64le, s390x, loong64, mips64le; darwin
+amd64, arm64; freebsd amd64, arm64, 386, arm, riscv64. Overrides: `CONTAINER_ENGINE`, `GO_IMAGE`.
+With Go installed: `cd src && go build -o ../dist/tmux-sidebar .`.
+
+Layout: `src/` Go module (code, `VERSION`, embedded `conf/`), `dist/` build output (git-ignored),
+`demo/` demo recording, `assets/` README media, `.github/workflows/` CI.
 
 ## Demo recording
 `demo/demo.sh` drives a scripted session (click through sessions, windows and panes, detach
@@ -62,7 +76,7 @@ The run takes about a minute. The `-t` is needed so asciinema has a terminal.
 
 ## Releasing
 
-The version lives in **one place**: the `VERSION` file at the repo root (currently `0.1.0`).
+The version lives in **one place**: the `src/VERSION` file (currently `0.1.0`).
 It is embedded in the binary (`tmux-sidebar version`). The release tag must be `v` + that
 number, and the release workflow fails if they differ.
 
@@ -70,8 +84,8 @@ Also refresh `assets/demo.gif` if the UI changed:
 `cp demo/out/demo.gif assets/demo.gif` after re-running the demo.
 
     # 1. bump the version
-    echo 0.2.0 > VERSION
-    git add VERSION
+    echo 0.2.0 > src/VERSION
+    git add src/VERSION
     git commit -m "Release 0.2.0"
 
     # 2. build check: pushing to the publish branch runs .github/workflows/build.yml
@@ -81,10 +95,17 @@ Also refresh `assets/demo.gif` if the UI changed:
     git tag v0.2.0
     git push origin v0.2.0
 
-The release workflow builds static linux/amd64 and linux/arm64 binaries, packs them as
-`tmux-sidebar-vX.Y.Z-linux-<arch>.tar.gz` with a `SHA256SUMS` file, and creates the GitHub
-release with generated notes. To redo a bad release, delete the release and the tag
+Both workflows just run `./build.sh`, so CI builds the same 16 targets as a local build (edit the
+target lists at the top of `build.sh` to change them). The release workflow attaches everything in `dist/release/` (one `tar.gz` per target plus `SHA256SUMS`) to
+a new GitHub release with generated notes. To redo a bad release, delete the release and the tag
 (`git push origin :refs/tags/v0.2.0`, `git tag -d v0.2.0`), fix, and tag again.
 
-Workflows: `build.yml` (push to `publish`: gofmt, vet, build both arches, upload artifacts)
-and `release.yml` (push of tag `v*`: same checks, then release).
+Workflows: `build.yml` (push to `publish`: gofmt, vet, build all targets, upload artifacts) and
+`release.yml` (push of tag `v*`: the same, then publish `dist/release/`).
+
+## Platforms
+Linux, macOS and FreeBSD (see Build for the architecture list).
+The only OS-specific code is raw-mode and terminal-size handling: `src/term_linux.go` and
+`src/term_bsd.go` (darwin, freebsd). tmux itself is needed on the machine running the sidebar
+(`brew install tmux`, `pkg install tmux`). The macOS and FreeBSD builds are cross-compiled and
+compile-checked only; they have not been run on those systems. Windows is not supported.

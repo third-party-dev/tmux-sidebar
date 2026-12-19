@@ -53,7 +53,12 @@ type State struct {
 // Printable on purpose: newer tmux escapes control characters in -F output.
 const sep = "<|>"
 
-func (t *Tmux) Snapshot() (*State, error) {
+// Snapshot reads the server state. ttys, when non-empty, restricts which client
+// may be steered to those whose tty is in the set (the ttys of the outer panes
+// next to this sidebar). That is how we find OUR inner client when other
+// terminals are attached to the same inner server. When empty (standalone
+// sidebar), the most recently active client is used.
+func (t *Tmux) Snapshot(ttys map[string]bool) (*State, error) {
 	st := &State{CurWin: -1}
 	out, err := t.run("list-sessions", "-F", "#{session_name}"+sep+"#{session_attached}")
 	if err != nil {
@@ -86,12 +91,15 @@ func (t *Tmux) Snapshot() (*State, error) {
 		i, _ := strconv.Atoi(f[3])
 		st.Panes = append(st.Panes, Pane{f[0], f[1], w, i, f[4], f[5] == "1"})
 	}
-	// Controlled client: most recently active one.
+	// Controlled client: ours if identifiable, else the most recently active one.
 	out, _ = t.run("list-clients", "-F", "#{client_activity}"+sep+"#{client_tty}"+sep+"#{client_session}")
 	best := int64(-1)
 	for _, l := range lines(out) {
 		f := strings.Split(l, sep)
 		if len(f) < 3 {
+			continue
+		}
+		if len(ttys) > 0 && !ttys[f[1]] {
 			continue
 		}
 		a, _ := strconv.ParseInt(f[0], 10, 64)
