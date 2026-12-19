@@ -34,7 +34,7 @@ func runStart(argv []string, restart bool) {
 	inner := fs.String("inner", envStr("INNER", "default"), "inner tmux socket name or path")
 	outer := fs.String("outer", envStr("OUTER", "mgmt"), "outer tmux socket name or path")
 	conf := fs.String("mgmt-config", envStr("MGMT_CONFIG", ""), "outer tmux config file (default: built-in)")
-	width := fs.Int("width", envInt("WIDTH", 12), "initial sidebar width in columns")
+	width := sizeFlags(fs)
 	sectionFlags(fs)
 	fs.Parse(argv)
 	if noSess && noWin && noPane {
@@ -106,10 +106,11 @@ func runStart(argv []string, restart bool) {
 	}
 	// Left pane: the sidebar.
 	side := []string{exe, "sidebar", "--inner", *inner, "--outer", *outer}
+	side = append(side, "--width", strconv.Itoa(*width))
 	for _, p := range []struct {
 		on bool
 		f  string
-	}{{noSess, "--no-sessions"}, {noWin, "--no-windows"}, {noPane, "--no-panes"}} {
+	}{{noAutoSize, "--no-auto-size"}, {noSess, "--no-sessions"}, {noWin, "--no-windows"}, {noPane, "--no-panes"}} {
 		if p.on {
 			side = append(side, p.f)
 		}

@@ -1,0 +1,16 @@
+[package]
+name = "tmux-sidebar"
+version = "0.1.0"   # must equal ../golang/VERSION (build-rust.sh checks)
+edition = "2021"
+description = "Mouse-driven sidebar for tmux (Rust implementation)"
+publish = false
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

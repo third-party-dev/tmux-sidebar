@@ -1,7 +1,7 @@
 name: build
 
 # Build and check on every push to the "publish" branch.
-# Uses ./build.sh, so CI builds exactly the same targets as a local build.
+# Uses ./build-golang.sh, so CI builds exactly the same targets as a local build.
 on:
   push:
     branches: [publish]
@@ -15,9 +15,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: build all targets (gofmt, vet, cross-compile)
-        run: ./build.sh
+      - name: build Go targets (gofmt, vet, cross-compile)
+        run: ./build-golang.sh
+      - name: build Rust targets (fmt check, cross-compile)
+        run: ./build-rust.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: tmux-sidebar-binaries
+          name: tmux-sidebar-binaries-go
           path: dist/tmux-sidebar-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tmux-sidebar-binaries-rust
+          path: dist/rust/tmux-sidebar-*

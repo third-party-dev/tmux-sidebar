@@ -1,13 +1,13 @@
 #!/bin/sh
-# Build tmux-sidebar inside a container (no Go toolchain needed on the host).
+# Build the Go implementation (src/golang) of tmux-sidebar inside a container (no Go toolchain needed on the host).
 # Go cross-compiles everything from the one container; every binary lands in dist/.
 #
-#   ./build.sh                  all targets below
-#   ./build.sh host             this machine only        -> dist/tmux-sidebar
-#   ./build.sh linux            every linux target
-#   ./build.sh macos freebsd    several groups (macos = darwin)
-#   ./build.sh linux/arm64 darwin/arm64     individual os/arch targets
-#   ./build.sh -l               list targets
+#   ./build-golang.sh                  all targets below
+#   ./build-golang.sh host             this machine only        -> dist/tmux-sidebar
+#   ./build-golang.sh linux            every linux target
+#   ./build-golang.sh macos freebsd    several groups (macos = darwin)
+#   ./build-golang.sh linux/arm64 darwin/arm64     individual os/arch targets
+#   ./build-golang.sh -l               list targets
 #
 # Outputs (all targets are static, CGO-free):
 #   dist/tmux-sidebar-<os>-<arch>                           the binaries
@@ -28,11 +28,11 @@ ALL="$LINUX $DARWIN $FREEBSD"
 
 host_target() {
     case "$(uname -s)" in Linux) os=linux;; Darwin) os=darwin;; FreeBSD) os=freebsd;;
-        *) echo "build.sh: unsupported host OS $(uname -s)" >&2; exit 1;; esac
+        *) echo "build-golang.sh: unsupported host OS $(uname -s)" >&2; exit 1;; esac
     case "$(uname -m)" in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;;
         armv7*|armv6*) arch=arm;; i?86) arch=386;; riscv64) arch=riscv64;;
         ppc64le) arch=ppc64le;; s390x) arch=s390x;;
-        *) echo "build.sh: unsupported host arch $(uname -m)" >&2; exit 1;; esac
+        *) echo "build-golang.sh: unsupported host arch $(uname -m)" >&2; exit 1;; esac
     echo "$os/$arch"
 }
 
@@ -49,13 +49,13 @@ for a in "$@"; do
         host) TARGETS="$TARGETS host:$(host_target)";;
         macos/*) TARGETS="$TARGETS darwin/${a#macos/}";;
         */*) case " $ALL " in *" $a "*) TARGETS="$TARGETS $a";;
-                *) echo "build.sh: unknown target $a (see ./build.sh -l)" >&2; exit 1;; esac;;
-        *) echo "build.sh: unknown target $a (see ./build.sh -l)" >&2; exit 1;;
+                *) echo "build-golang.sh: unknown target $a (see ./build-golang.sh -l)" >&2; exit 1;; esac;;
+        *) echo "build-golang.sh: unknown target $a (see ./build-golang.sh -l)" >&2; exit 1;;
     esac
 done
 
 ENGINE=${CONTAINER_ENGINE:-$(command -v docker || command -v podman || true)}
-[ -n "$ENGINE" ] || { echo "build.sh: need docker or podman" >&2; exit 1; }
+[ -n "$ENGINE" ] || { echo "build-golang.sh: need docker or podman" >&2; exit 1; }
 IMAGE=${GO_IMAGE:-docker.io/library/golang:1.25-bookworm}
 
 # Docker runs as the invoking user so outputs are not root-owned;
@@ -66,7 +66,7 @@ case "$(basename "$ENGINE")" in docker) USER_ARGS="--user $(id -u):$(id -g)";; e
 mkdir -p dist/release
 # shellcheck disable=SC2086
 exec "$ENGINE" run --rm $USER_ARGS \
-    -v "$PWD":/src -w /src/src \
+    -v "$PWD":/src -w /src/src/golang \
     -e CGO_ENABLED=0 -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath -e HOME=/tmp \
     -e TARGETS="$TARGETS" \
     "$IMAGE" sh -c '
@@ -78,16 +78,16 @@ exec "$ENGINE" run --rm $USER_ARGS \
             os=${plat%/*}; arch=${plat#*/}
             name=tmux-sidebar-$os-$arch
             case "$t" in host:*) name=tmux-sidebar;; esac
-            GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "../dist/$name" . \
+            GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "../../dist/$name" . \
                 || { echo "FAILED $plat" >&2; exit 1; }
             echo "built dist/$name ($v)"; n=$((n+1))
             # release archive: tmux-sidebar-vX-os-arch/{tmux-sidebar,README.md,VERSION}
             top=tmux-sidebar-v$v-$os-$arch
             rm -rf "$stage"; mkdir -p "$stage/$top"
-            cp "../dist/$name" "$stage/$top/tmux-sidebar"
-            cp ../README.md VERSION "$stage/$top/"
-            tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "../dist/release/$top.tar.gz" "$top"
+            cp "../../dist/$name" "$stage/$top/tmux-sidebar"
+            cp ../../README.md VERSION "$stage/$top/"
+            tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "../../dist/release/$top.tar.gz" "$top"
         done
         rm -rf "$stage"
-        (cd ../dist/release && sha256sum tmux-sidebar-v"$v"-*.tar.gz > SHA256SUMS)
+        (cd ../../dist/release && sha256sum tmux-sidebar-v"$v"-*.tar.gz > SHA256SUMS)
         echo "$n target(s) built into dist/, archives in dist/release/"'

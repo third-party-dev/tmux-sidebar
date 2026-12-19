@@ -45,12 +45,17 @@ func version() string { return strings.TrimSpace(versionFile) }
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   tmux-sidebar version
-  tmux-sidebar [sidebar] [--inner SOCKET] [--outer SOCKET] [--no-sessions] [--no-windows] [--no-panes]
-  tmux-sidebar start|restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N]
+  tmux-sidebar resize-pane [--outer SOCKET] [--width N]
+  tmux-sidebar [sidebar] [--inner SOCKET] [--outer SOCKET] [--width N] [--no-auto-size] [--no-sessions] [--no-windows] [--no-panes]
+  tmux-sidebar start|restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
                      [--no-sessions] [--no-windows] [--no-panes]
 
 SOCKET is a tmux socket name (-L), or a socket path (-S) if it contains a slash.
 Defaults: --inner default, --outer mgmt, --width 12.
+--width is the sidebar's fixed width: unless --no-auto-size is given, the sidebar
+keeps its pane at exactly that width as the terminal is resized (on very narrow terminals
+it is capped at a quarter of the window). resize-pane does that once, for the sidebar
+pane(s) of --outer.
 Every option has an environment variable TMUXSB_<NAME> (e.g. TMUXSB_INNER,
 TMUXSB_MGMT_CONFIG, TMUXSB_WIDTH, TMUXSB_NO_PANES). Precedence: flag > env > default.
 
@@ -82,6 +87,10 @@ func main() {
 		runStart(argv[1:], true)
 		return
 	}
+	if len(argv) > 0 && argv[0] == "resize-pane" {
+		runResizePane(argv[1:])
+		return
+	}
 	if len(argv) > 0 && argv[0] == "sidebar" {
 		argv = argv[1:]
 	}
@@ -89,8 +98,14 @@ func main() {
 	fs.Usage = usage
 	inner := fs.String("inner", envStr("INNER", "default"), "inner tmux socket name or path")
 	outer := fs.String("outer", envStr("OUTER", "mgmt"), "outer tmux socket name or path (for the prefix display)")
+	width := sizeFlags(fs)
 	sectionFlags(fs)
 	fs.Parse(argv)
+	if *width < 1 {
+		fmt.Fprintln(os.Stderr, "tmux-sidebar: --width must be positive")
+		os.Exit(2)
+	}
+	fixedWidth = *width
 	if fs.NArg() == 1 { // legacy positional socket
 		*inner = fs.Arg(0)
 	}
@@ -108,6 +123,10 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "stdin is not a terminal:", err)
 		os.Exit(1)
+	}
+	tagSelf()
+	if !noAutoSize {
+		autoSize()
 	}
 	out := bufio.NewWriter(os.Stdout)
 	// alt screen, hide cursor, mouse (press/release + SGR coordinates)
@@ -155,6 +174,9 @@ func main() {
 		for {
 			select {
 			case <-winch:
+				if !noAutoSize {
+					autoSize()
+				}
 				poke()
 			case <-term:
 				close(quit)
