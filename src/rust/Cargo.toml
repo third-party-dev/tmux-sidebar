@@ -1,8 +1,8 @@
 [package]
 name = "tmux-sidebar"
-version = "0.1.0"   # must equal ../golang/VERSION (build-rust.sh checks)
+version = "0.1.0"   # the one place the version lives
 edition = "2021"
-description = "Mouse-driven sidebar for tmux (Rust implementation)"
+description = "Mouse-driven sidebar for tmux"
 publish = false
 
 [dependencies]
@@ -14,3 +14,10 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Same optimisations as release, but keep the symbol table and line tables so
+# backtraces and debuggers work: `./build.sh --debug`.
+[profile.release-debug]
+inherits = "release"
+strip = false
+debug = "line-tables-only"

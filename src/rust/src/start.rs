@@ -9,8 +9,8 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{exit, Command, Stdio};
 
-/// Built-in outer tmux config (shared with the Go implementation).
-const DEFAULT_OUTER_CONF: &str = include_str!("../../golang/conf/outer.tmux.conf");
+/// Built-in outer tmux config, embedded in the binary.
+const DEFAULT_OUTER_CONF: &str = include_str!("../conf/outer.tmux.conf");
 const OUTER_SESSION: &str = "mgmt";
 
 fn die(msg: &str) -> ! {

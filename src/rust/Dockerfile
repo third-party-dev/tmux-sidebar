@@ -1,4 +1,4 @@
-# Builder image for ../../build-rust.sh: Rust + zig (as the cross linker) +
+# Builder image for ../../build.sh: Rust + zig (as the cross linker) +
 # cargo-zigbuild + every target we ship, so one container builds them all.
 FROM rust:1-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \

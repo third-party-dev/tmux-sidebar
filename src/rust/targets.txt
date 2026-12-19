@@ -1,5 +1,5 @@
 # <rust target>[.<min glibc>]   <output name suffix>
-# Read by build-rust.sh and the builder image (src/rust/Dockerfile).
+# Read by build.sh and the builder image (src/rust/Dockerfile).
 # musl targets are fully static; "-gnu" targets are dynamic against the system
 # glibc (built with zig against the stated minimum glibc, so they run on older distros).
 # Darwin and FreeBSD binaries are always dynamic against the system libc.

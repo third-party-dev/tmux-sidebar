@@ -1,10 +1,10 @@
 # Build context: the repository root.
 #   docker build -f demo/Dockerfile -t tmux-sidebar-demo .
 #   docker run --rm -t -v "$PWD/demo/out:/out" tmux-sidebar-demo
-FROM golang:1.25-bookworm AS build
+FROM rust:1-bookworm AS build
 WORKDIR /src
-COPY src/golang/ ./
-RUN CGO_ENABLED=0 go build -o /tmux-sidebar .
+COPY src/rust/ ./
+RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -fsSL -o /usr/local/bin/agg \
         https://github.com/asciinema/agg/releases/latest/download/agg-x86_64-unknown-linux-gnu \
     && chmod +x /usr/local/bin/agg
-COPY --from=build /tmux-sidebar /usr/local/bin/tmux-sidebar
+COPY --from=build /src/target/release/tmux-sidebar /usr/local/bin/tmux-sidebar
 COPY demo/demo.sh demo/inner.tmux.conf /usr/local/bin/
 ENV TERM=xterm-256color OUT=/out LANG=C.UTF-8
 CMD ["demo.sh"]

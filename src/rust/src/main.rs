@@ -1,6 +1,5 @@
 //! tmux-sidebar: a mouse-driven vertical sidebar listing the sessions, windows
 //! and panes of a tmux server, and steering that server on click.
-//! Rust implementation; behaviour mirrors ../golang.
 
 mod config;
 mod resize;
@@ -9,11 +8,9 @@ mod term;
 mod tmux;
 mod ui;
 
-/// Single source of truth for the version: the Go module's VERSION file.
-const VERSION_FILE: &str = include_str!("../../golang/VERSION");
-
+/// The version lives in one place: `version` in Cargo.toml.
 pub fn version() -> &'static str {
-    VERSION_FILE.trim()
+    env!("CARGO_PKG_VERSION")
 }
 
 fn main() {

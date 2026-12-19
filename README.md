@@ -4,7 +4,7 @@ A mouse-driven sidebar for tmux: it lists the sessions, windows and panes of a t
 server, and clicking an entry switches the server there. `tmux-sidebar start` nests a
 "work" tmux inside a "management" tmux, with the sidebar on the left and the work tmux
 on the right. Detach from the management tmux and reattach later to the same screen.
-Go, stdlib only; Linux, macOS and FreeBSD (shells out to the `tmux` CLI).
+Written in Rust (one dependency, `libc`); Linux, macOS and FreeBSD. It shells out to the `tmux` CLI.
 
 ![tmux-sidebar demo](assets/demo.gif)
 
@@ -47,60 +47,54 @@ Precedence: flag > environment > default. Booleans accept 1/true/0/false.
 Creates the management tmux (outer server, session `mgmt`): sidebar on the left,
 `tmux attach` to the inner server on the right (created with session `main` if
 absent). If the outer session already exists it just attaches. The built-in outer
-config (`src/golang/conf/outer.tmux.conf`, embedded in the binary) uses prefix Ctrl+A so the
+config (`src/rust/conf/outer.tmux.conf`, embedded in the binary) uses prefix Ctrl+A so the
 inner tmux keeps Ctrl+B: `Ctrl+A d` detach, `Ctrl+A q` kill, `Ctrl+A Left/Right` change pane.
 
 `restart` takes the same options as `start`: it kills the `--outer` server (the inner server and its sessions are untouched) and then starts afresh. Run it from outside the outer tmux; from inside it refuses, since it would kill itself.
 
-## Implementations and build
-There are two implementations of the same program (same flags, environment variables, behaviour):
+## Shell variant
 
-| | source | build script | output | size / memory (linux-amd64) |
-|---|---|---|---|---|
-| Go (released) | `src/golang/` | `./build-golang.sh` | `dist/tmux-sidebar-<os>-<arch>`, `dist/release/` | 2.0 MB binary, ~8 MB resident (~4.5 MB with `GOGC=20 GOMEMLIMIT=3MiB`) |
-| Rust | `src/rust/` | `./build-rust.sh` | `dist/rust/tmux-sidebar-<name>` | 0.49 MB static binary, ~0.8 MB resident |
+`src/sh/tmux-sidebar.sh` is a single-file POSIX `sh` + `awk` port with the same
+subcommands, options and environment variables. It needs only `tmux`, `awk`,
+`stty`, `dd`, `cmp` and `mktemp`; copy it anywhere and run it. Tested with dash,
+bash (also `--posix`) and busybox ash, using gawk, mawk, nawk and busybox awk.
+Caveats: the sidebar polls (about 0.4 s) like the Rust one, but spawns a few
+processes per tick; awk may truncate long non-ASCII names mid-character; the
+`TMUXSB_VERSION` in the script must equal `src/rust/Cargo.toml` (`build.sh` refuses to build otherwise). Releases include it as `tmux-sidebar.sh`.
 
-Releases (`dist/release/`, GitHub releases) are currently built from the Go version only.
-The version number is shared: `src/golang/VERSION` (the Rust crate reads the same file and its
-`Cargo.toml` version must match; the build checks that). The embedded outer tmux config,
-`src/golang/conf/outer.tmux.conf`, is shared the same way.
+## Build
+`./build.sh` builds every target from **one** container (`src/rust/Dockerfile`: Rust + zig as
+cross linker + cargo-zigbuild; the image is built on first use, `REBUILD_IMAGE=1` to rebuild).
+Targets are listed in `src/rust/targets.txt`. It runs `cargo fmt --check` first. The first run needs
+network (builder image, the `libc` crate); downloads are cached in `.cache/rust/`.
 
-### Go: `./build-golang.sh`
-Builds inside a container (docker or podman; no Go needed on the host). Go cross-compiles every
-target from the one container; binaries land in `dist/`, each also packed into
-`dist/release/tmux-sidebar-vX.Y.Z-<os>-<arch>.tar.gz` with `dist/release/SHA256SUMS`
-(`dist/release/` is exactly what a release publishes). It runs gofmt and `go vet` first.
+    ./build.sh                      # all 19 targets
+    ./build.sh host                 # this machine only
+    ./build.sh static               # groups: linux static gnu macos|darwin freebsd
+    ./build.sh linux-arm64 darwin-arm64     # individual targets by name
+    ./build.sh --debug [targets]    # unstripped build (symbols + line tables)
+    ./build.sh -l                   # list targets
 
-    ./build-golang.sh                    # all 16 targets (about 40 s)
-    ./build-golang.sh host               # this machine only -> dist/tmux-sidebar
-    ./build-golang.sh linux              # a group: linux, macos (or darwin), freebsd
-    ./build-golang.sh linux/arm64 macos/arm64    # individual targets
-    ./build-golang.sh -l                 # list targets
+| output | what |
+|---|---|
+| `build/release/tmux-sidebar-<name>` | the stripped binaries |
+| `dist/release/tmux-sidebar-vX.Y.Z-<name>.tar.gz`, `tmux-sidebar.sh`, `SHA256SUMS` | release files: exactly what a release publishes (`tmux-sidebar.sh` is the sh variant, uncompressed) |
+| `build/debug/tmux-sidebar-<name>` | with `--debug`: unstripped binaries |
+| `dist/debug/tmux-sidebar-vX.Y.Z-<name>-debug.tar.gz`, `SHA256SUMS` | with `--debug`: archives of those |
 
-Targets: linux amd64, arm64, arm, 386, riscv64, ppc64le, s390x, loong64, mips64le; darwin
-amd64, arm64; freebsd amd64, arm64, 386, arm, riscv64. Overrides: `CONTAINER_ENGINE`, `GO_IMAGE`.
-With Go installed: `cd src/golang && go build -o ../../dist/tmux-sidebar .`.
-
-### Rust: `./build-rust.sh`
-Builds every target from **one** container (`src/rust/Dockerfile`: Rust + zig as cross linker +
-cargo-zigbuild; built automatically on first use, `REBUILD_IMAGE=1` to rebuild). Targets are
-listed in `src/rust/targets.txt`; it runs `cargo fmt --check` first. The first run needs network
-(builder image, the `libc` crate); downloads are cached in `.cache/rust/`.
-
-    ./build-rust.sh                      # all 19 targets
-    ./build-rust.sh host                 # this machine only
-    ./build-rust.sh static               # groups: linux static gnu macos|darwin freebsd
-    ./build-rust.sh linux-arm64 darwin-arm64     # individual targets by output name
-    ./build-rust.sh -l                   # list targets
+Each archive holds the binary (always named `tmux-sidebar`) and this README. `build/`, `dist/` and
+`.cache/` are git-ignored.
 
 Targets: linux static (musl) amd64, arm64, armv7, armv6, 386, riscv64, ppc64le, loong64; linux
 dynamic (glibc, built against glibc 2.17, riscv64 2.27) `-gnu` for amd64, arm64, armv7, 386,
-riscv64, s390x; darwin amd64, arm64; freebsd amd64, arm64, 386. Static musl binaries run on any
-Linux; `-gnu` ones need a system glibc. With Rust installed: `cd src/rust && cargo build --release`.
+riscv64, s390x; darwin amd64, arm64; freebsd amd64, arm64, 386. Linux names without `-gnu` are fully
+static and run on any Linux; `-gnu` ones need a system glibc; macOS and FreeBSD binaries always use the
+system libc. A static linux-amd64 binary is about 0.5 MB and uses roughly 0.8 MB of memory while running.
+With Rust installed: `cd src/rust && cargo build --release`.
 
-Layout: `src/golang/` Go module (code, `VERSION`, embedded `conf/`), `src/rust/` Rust crate,
-`dist/` build output (git-ignored), `.cache/` build caches (git-ignored), `demo/` demo
-recording, `assets/` README media, `.github/workflows/` CI.
+Layout: `src/rust/` the crate (code, `conf/` embedded outer tmux config, `targets.txt`, builder
+`Dockerfile`), `build/` and `dist/` outputs, `.cache/` build caches, `demo/` demo recording,
+`assets/` README media, `.github/workflows/` CI.
 
 ## Demo recording
 `demo/demo.sh` drives a scripted session (click through sessions, windows and panes, detach
@@ -115,17 +109,17 @@ The run takes about a minute. The `-t` is needed so asciinema has a terminal.
 
 ## Releasing
 
-The version lives in **one place**: the `src/golang/VERSION` file (currently `0.1.0`; the Rust crate reads it too).
-It is embedded in the binary (`tmux-sidebar version`). The release tag must be `v` + that
-number, and the release workflow fails if they differ.
+The version lives in **one place**: `version` in `src/rust/Cargo.toml` (currently `0.1.0`). It is
+compiled into the binary (`tmux-sidebar version`) and used for the archive names. The release tag
+must be `v` + that number, and the release workflow fails if they differ.
 
 Also refresh `assets/demo.gif` if the UI changed:
 `cp demo/out/demo.gif assets/demo.gif` after re-running the demo.
 
-    # 1. bump the version
-    echo 0.2.0 > src/golang/VERSION
-    sed -i 's/^version = "[^"]*"/version = "0.2.0"/' src/rust/Cargo.toml   # keep Cargo.toml in step
-    git add src/golang/VERSION src/rust/Cargo.toml
+    # 1. bump the version (Cargo.lock records it too, and the build uses --locked)
+    sed -i 's/^version = "[^"]*"/version = "0.2.0"/' src/rust/Cargo.toml
+    (cd src/rust && cargo update --workspace)      # or edit the tmux-sidebar entry in Cargo.lock by hand
+    git add src/rust/Cargo.toml src/rust/Cargo.lock
     git commit -m "Release 0.2.0"
 
     # 2. build check: pushing to the publish branch runs .github/workflows/build.yml
@@ -135,18 +129,18 @@ Also refresh `assets/demo.gif` if the UI changed:
     git tag v0.2.0
     git push origin v0.2.0
 
-Both workflows run `./build-golang.sh`, so CI builds the same 16 targets as a local build (edit the
-target lists at the top of `build-golang.sh` to change them); `build.yml` also runs `./build-rust.sh`. The release workflow attaches everything in `dist/release/` (one `tar.gz` per target plus `SHA256SUMS`) to
-a new GitHub release with generated notes. To redo a bad release, delete the release and the tag
-(`git push origin :refs/tags/v0.2.0`, `git tag -d v0.2.0`), fix, and tag again.
+Both workflows run `./build.sh`, so CI builds the same 19 targets as a local build (edit
+`src/rust/targets.txt` to change them). The release workflow attaches everything in `dist/release/`
+(one `tar.gz` per target plus `SHA256SUMS`) to a new GitHub release with generated notes. To redo a
+bad release, delete the release and the tag (`git push origin :refs/tags/v0.2.0`, `git tag -d v0.2.0`),
+fix, and tag again.
 
-Workflows: `build.yml` (push to `publish`: gofmt, vet, build all targets, upload artifacts) and
-`release.yml` (push of tag `v*`: the same, then publish `dist/release/`).
+Workflows: `build.yml` (push to `publish`: build all targets, upload the binaries) and `release.yml`
+(push of tag `v*`: the same, then publish `dist/release/`).
 
 ## Platforms
 Linux, macOS and FreeBSD (see Build for the architecture list).
-The only OS-specific code is raw-mode and terminal-size handling: `src/golang/term_linux.go` and
-`src/golang/term_bsd.go` (darwin, freebsd). The Rust version uses the `libc` crate for this, so
-it has no per-OS files. tmux itself is needed on the machine running the sidebar
-(`brew install tmux`, `pkg install tmux`). The macOS and FreeBSD builds are cross-compiled and
-compile-checked only; they have not been run on those systems. Windows is not supported.
+Terminal raw mode and size come from the `libc` crate, so there are no per-OS source files. tmux
+itself is needed on the machine running the sidebar (`brew install tmux`, `pkg install tmux`). The
+macOS and FreeBSD builds are cross-compiled only; they have not been run on those systems. Windows
+is not supported.

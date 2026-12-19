@@ -41,7 +41,7 @@ $IN select-pane -t web:editor.0
 $IN select-window -t web:editor
 
 # ---- the recording terminal: a tmux whose status line carries captions -------
-$REC -f /dev/null new-session -d -x $COLS -y $ROWS -s rec "env PS1='\$ ' bash --norc"
+$REC -f /dev/null new-session -d -x $COLS -y $ROWS -s rec "env -u TMUX PS1='\$ ' bash --norc"
 $REC set -g status-style 'bg=colour24,fg=white,bold' \; set -g status-left-length 200 \; \
      set -g status-right '' \; set -g window-status-format '' \; set -g window-status-current-format ''
 cap()  { $REC set -g status-left " $1"; }
