@@ -1,0 +1,7 @@
+Develop a TUI that lists TMUX sessions, windows, and panes of a given tmux server (given as argument in CLI). I want to be able to click on a session or window and have the adjacent tmux switch to it. I also want to be able to click on a pane and have tmux focus that pane. The pane list should update to match the current window. The Window list should update to match the session list. (Unless you have a better idea). The entire thing will be in a vertical side bar and I want no special symbols or glyphs used yet.
+
+Please develop the sidebar in golang or provide a justification for another language. The project will go into `/opt/ityssd/thirdparty-ws/tmux-sidebar`
+
+The bigger picture is that I want to nest a "working tmux" inside of a "management tmux". In the management tmux, we'll have a side bar pane on the left and a work pane on the right. The side bar will only be the TUI described above and it should control the content of the right pane by controlling the internal tmux.
+
+I intend to have the outer tmux special key be something like Ctrl+A instead of the default Ctrl+B. I'd appreciate a good minimal default tmux configuration for the outer tmux server to prevent conflict with the inner tmux server.

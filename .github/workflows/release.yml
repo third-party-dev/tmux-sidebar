@@ -1,0 +1,47 @@
+name: release
+
+# Build and publish a GitHub release for every tag starting with v (e.g. v0.1.0).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: tag must match VERSION
+        run: |
+          want="v$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then
+            echo "tag $GITHUB_REF_NAME does not match VERSION file ($want)" >&2
+            exit 1
+          fi
+      - name: gofmt and vet
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+      - name: build and package
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            name="tmux-sidebar-${GITHUB_REF_NAME}-linux-${arch}"
+            mkdir "$name"
+            GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$name/tmux-sidebar" .
+            cp README.md VERSION "$name/"
+            tar -C . -czf "dist/$name.tar.gz" "$name"
+          done
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+      - name: create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
