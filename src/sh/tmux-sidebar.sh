@@ -9,7 +9,7 @@
 # Limits: awk length/substr are byte-based in some awks (mawk, busybox without
 # Unicode), so a long non-ASCII name may be cut mid-character.
 
-TMUXSB_VERSION=0.1.1     # keep equal to version in ../rust/Cargo.toml
+TMUXSB_VERSION=0.2.0     # keep equal to version in ../rust/Cargo.toml
 SEP='<|>'                # printable on purpose: newer tmux escapes control characters
 
 usage() {

@@ -50,6 +50,21 @@ case $1 in
             die "not a version: $NEW";;
 esac
 [ "$NEW" != "$OLD" ] || die "version is already $OLD"
+
+# Check every file up front, and in a dry run too, so that it shows whether the bump would work.
+DENIED=
+for f in "$TOML" "$LOCK" "$SH"; do
+    [ -w "$f" ] || DENIED="$DENIED $f"
+done
+if [ -n "$DENIED" ]; then
+    {
+        echo "bump-version.sh: WARNING: $(id -un) cannot write these files, so the bump will fail:"
+        ls -l $DENIED | sed 's/^/  /'
+        echo "  groups of this shell: $(id -Gn)"
+        echo "  If a group you were just added to is missing there, log in again or use: sg GROUP -c '$0 $1'"
+    } >&2
+    [ -n "$DRY_RUN" ] || die "version is still $OLD, nothing changed"
+fi
 [ -z "$DRY_RUN" ] || { echo "$OLD -> $NEW (dry run, nothing changed)"; exit 0; }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/bump-version.XXXXXX") || die "cannot create a temp directory"
@@ -70,9 +85,6 @@ awk -v v="$NEW" '
     { print }
     END { exit !done }' "$SH" > "$TMP/sh" || die "no TMUXSB_VERSION line in $SH"
 
-for f in "$TOML" "$LOCK" "$SH"; do
-    [ -w "$f" ] || die "cannot write $f"
-done
 # cat, not mv: keeps each file's mode and owner
 cat "$TMP/toml" > "$TOML"
 cat "$TMP/lock" > "$LOCK"
