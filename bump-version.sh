@@ -5,14 +5,24 @@
 #   ./bump-version.sh X.Y.Z[-pre]         set an explicit version
 #   ./bump-version.sh                     print the current version
 #
+# With -n or --dry-run, before or after the version, only show the change.
+#
 # Edits src/rust/Cargo.toml, src/rust/Cargo.lock and src/sh/tmux-sidebar.sh.
 # It does not commit, tag or push.
 set -eu
 
 die() { echo "bump-version.sh: $*" >&2; exit 1; }
-usage() { sed -n '2,9s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; }
 
-case ${1:-} in -h|--help) usage; exit 0;; esac
+DRY_RUN=
+for arg do
+    shift
+    case $arg in
+        -h|--help) usage; exit 0;;
+        -n|--dry-run) DRY_RUN=1;;
+        *) set -- "$@" "$arg";;
+    esac
+done
 [ $# -le 1 ] || { usage >&2; exit 1; }
 
 cd "$(dirname "$0")"
@@ -40,6 +50,7 @@ case $1 in
             die "not a version: $NEW";;
 esac
 [ "$NEW" != "$OLD" ] || die "version is already $OLD"
+[ -z "$DRY_RUN" ] || { echo "$OLD -> $NEW (dry run, nothing changed)"; exit 0; }
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/bump-version.XXXXXX") || die "cannot create a temp directory"
 trap 'rm -rf "$TMP"' EXIT

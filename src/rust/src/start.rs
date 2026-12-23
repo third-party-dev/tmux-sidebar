@@ -102,7 +102,15 @@ fn temp_conf() -> std::io::Result<PathBuf> {
 }
 
 pub fn run(argv: &[String], restart: bool) -> ! {
-    let o = config::parse(argv, true);
+    let action = if restart { "restart" } else { "start" };
+    let mut o = config::parse(argv, action);
+    if ["TMUX", "TMUX_PANE"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        eprintln!("tmux-sidebar {action}: run from outside tmux (detach first)");
+        exit(1);
+    }
     if o.no_sessions && o.no_windows && o.no_panes {
         die("all sections disabled");
     }
@@ -110,47 +118,50 @@ pub fn run(argv: &[String], restart: bool) -> ! {
         die("--width must be positive");
     }
     let exe = std::env::current_exe().unwrap_or_else(|e| die(&e.to_string()));
-    let (inn, out) = (sock_args(&o.inner), sock_args(&o.outer));
+    let inn = sock_args(&o.inner);
+    let mut out = sock_args(&o.outer);
     let target = format!("={OUTER_SESSION}");
 
     if restart {
-        // Killing the outer server from inside it would kill this process too.
-        let probe = Command::new("tmux")
-            .args(&out)
-            .args(["display-message", "-p", "#{socket_path}"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output();
-        if let Ok(p) = probe {
-            if p.status.success() {
-                let sock = String::from_utf8_lossy(&p.stdout).trim().to_string();
-                let cur = std::env::var("TMUX").unwrap_or_default();
-                let cur = cur.split(',').next().unwrap_or("");
-                if !cur.is_empty() && cur == sock {
-                    die("run restart from outside the outer tmux (detach first: prefix d)");
-                }
-            }
-        }
         quiet_ok(&args(&[&out], &["kill-server"])); // fine if it was not running
     }
-    std::env::remove_var("TMUX"); // allow launching from inside another tmux
 
-    let attach = || -> ! {
-        pass_clipboard(&out);
+    let attach = |out: &[String]| -> ! {
+        pass_clipboard(out);
         let e = Command::new("tmux")
-            .args(&out)
+            .args(out)
             .args(["attach", "-t", &target])
             .exec();
         die(&e.to_string())
     };
-    if quiet_ok(&args(&[&out], &["has-session", "-t", &target])) {
-        attach();
+    if !o.new_outer && quiet_ok(&args(&[&out], &["has-session", "-t", &target])) {
+        attach(&out);
     }
 
     // Ensure the inner server has a session for the sidebar to show.
     if !quiet_ok(&args(&[&inn], &["has-session"])) {
-        if let Err(e) = tmux_ok(&args(&[&inn], &["new-session", "-d", "-s", "main"])) {
-            die(&format!("cannot start inner tmux: {e}"));
+        let result = Command::new("tmux")
+            .args(&inn)
+            .args(["new-session", "-d", "-s", "main"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap_or_else(|e| die(&format!("cannot start inner tmux: {e}")));
+        // Another launcher may have created the session after our first probe.
+        if !result.status.success() && !quiet_ok(&args(&[&inn], &["has-session"])) {
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            die(&format!("cannot start inner tmux: {}", stderr.trim_end()));
+        }
+    }
+
+    if o.new_outer {
+        // The launcher's PID separates concurrent starts; probe in case a PID was reused.
+        let pid = std::process::id();
+        for i in 1.. {
+            o.outer = format!("mgmt-{pid}-{i}");
+            out = sock_args(&o.outer);
+            if !quiet_ok(&args(&[&out], &["display-message", "-p", "#{socket_path}"])) {
+                break;
+            }
         }
     }
 
@@ -237,10 +248,21 @@ pub fn run(argv: &[String], restart: bool) -> ! {
         }
     }
     if let Err(e) = tmux_ok(&split) {
+        if o.new_outer {
+            quiet_ok(&args(&[&out], &["kill-session", "-t", &target]));
+        }
         cleanup(false, &format!("cannot create sidebar pane: {e}"));
     }
     let _ = tmux_ok(&args(&[&out], &["select-pane", "-R", "-t", &pane_target]));
+    // Send CSI-u Shift+Enter even to existing panes in legacy keyboard mode.
+    quiet_ok(&args(
+        &[&inn],
+        &["bind-key", "-n", "S-Enter", "send-keys", "-l", "\x1b[13;2u"],
+    ));
     // The server has read the config by now; the temp file can go.
     cleanup(true, "");
-    attach();
+    if o.new_outer {
+        eprintln!("tmux-sidebar: outer socket {}", o.outer);
+    }
+    attach(&out);
 }

@@ -11,7 +11,8 @@ Written in Rust (one dependency, `libc`); Linux, macOS and FreeBSD. It shells ou
     tmux-sidebar version
     tmux-sidebar resize-pane [--outer SOCKET] [--width N]
     tmux-sidebar [sidebar] [--inner SOCKET] [--outer SOCKET] [--width N] [--no-auto-size] [--no-sessions] [--no-windows] [--no-panes]
-    tmux-sidebar start|restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size] [--no-*]
+    tmux-sidebar start [-n|--new] [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size] [--no-*]
+    tmux-sidebar restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size] [--no-*]
 
 SOCKET is a tmux socket name (`-L`), or a path (`-S`) if it contains a slash.
 
@@ -44,45 +45,52 @@ Precedence: flag > environment > default. Booleans accept 1/true/0/false.
 - With several clients on the inner server, the most recently active one is steered.
 
 ## start / restart
+
+Run `start` and `restart` from a terminal outside tmux. To wrap a running
+session, detach first with your tmux prefix followed by `d`, then run
+`tmux-sidebar start` from that terminal. For a non-default server, pass its
+socket name or path with `--inner`.
+
 Creates the management tmux (outer server, session `mgmt`): sidebar on the left,
 `tmux attach` to the inner server on the right (created with session `main` if
 absent). If the outer session already exists it just attaches. The built-in outer
 config (`src/rust/conf/outer.tmux.conf`, embedded in the binary) uses prefix Ctrl+A so the
 inner tmux keeps Ctrl+B: `Ctrl+A d` detach, `Ctrl+A q` kill, `Ctrl+A Left/Right` change pane.
 
-The built-in outer config enables tmux extended keys and maps Shift+Enter
-to Ctrl+J for newline in Codex. The binding applies to all apps reached through
-the outer server. With tmux 3.5 or later, add these options to the inner tmux
-config so it requests extended keys from the outer tmux and forwards them in
-CSI-u format:
+`tmux-sidebar start -n` (or `--new`) generates a fresh outer socket name
+in place of `--outer` and prints it before attaching. To reattach after
+detaching, run `tmux-sidebar start --outer NAME` with the printed name.
 
-```tmux
-set -s extended-keys on
-set -s extended-keys-format csi-u
-set -as terminal-features 'tmux-256color:extkeys'
-```
+### Shift+Enter in Claude Code and Codex
+
+With tmux 3.5 or later, the outer tmux forwards Shift+Enter in CSI-u format.
+When creating the outer session, tmux-sidebar binds Shift+Enter on the inner
+server to send that same sequence to the focused application, including in
+existing panes using legacy keyboard mode. This replaces any Shift+Enter
+binding in the inner server's root key table and also applies to direct
+clients of that server.
+
+Ghostty (`TERM=xterm-ghostty` or `ghostty`) and code-gty (default
+`TERM=xterm-256color`) support extended keys with their default settings.
+If Ghostty has a custom Shift+Enter binding, remove it or set
+`keybind = shift+enter=csi:13;2u` to send Shift+Enter explicitly.
+For Kitty, use `map shift+enter send_text all \x1b[13;2u` if needed.
 
 With `--mgmt-config`, copy the extended-key settings from
-`src/rust/conf/outer.tmux.conf` and match the inner `terminal-features` entry
-to the outer config's `default-terminal`. Reload the inner config, run the
-updated `tmux-sidebar restart` from outside the outer tmux, and restart Claude
-Code.
-
-Your terminal must send a distinct sequence for Shift+Enter. If you use Kitty
-and Shift+Enter still arrives as Enter, add this mapping to `kitty.conf`:
-
-```conf
-map shift+enter send_text all \x1b[13;2u
-```
+`src/rust/conf/outer.tmux.conf` and remove any old
+`bind -n S-Enter send-keys C-j` from the outer config. Remove that binding
+from your personal tmux config as well if you reload it on the inner server.
+Run the updated `tmux-sidebar restart` from outside the outer tmux to apply
+the change to existing sessions.
 
 Clipboard: before every attach, `start` sets `set-clipboard on`, the `clipboard` terminal
 feature and `allow-passthrough` on the outer server (also with `--mgmt-config`), so OSC 52
 from the inner tmux reaches your terminal. This lets any program in a pane that gets that
 far write your clipboard. For programs running *inside* the inner tmux, the inner server
 also needs `set -s set-clipboard on` (and `set -g allow-passthrough on` if they wrap
-OSC 52 for tmux); tmux-sidebar does not change the inner server's options.
+OSC 52 for tmux); tmux-sidebar does not change the inner server's clipboard options.
 
-`restart` takes the same options as `start`: it kills the `--outer` server (the inner server and its sessions are untouched) and then starts afresh. Run it from outside the outer tmux; from inside it refuses, since it would kill itself.
+`restart` takes the same options as `start`. It recreates the `--outer` server and keeps the inner server and its sessions running.
 
 ## Shell variant
 

@@ -5,7 +5,7 @@ use crate::tmux::{sidebar_width, Tmux, SEP};
 use std::process::exit;
 
 pub fn run(argv: &[String]) -> ! {
-    let o = config::parse(argv, false);
+    let o = config::parse(argv, "resize-pane");
     if o.width < 1 {
         eprintln!("tmux-sidebar resize-pane: --width must be positive");
         exit(2);

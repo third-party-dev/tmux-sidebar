@@ -18,7 +18,9 @@ usage:
   tmux-sidebar version
   tmux-sidebar resize-pane [--outer SOCKET] [--width N]
   tmux-sidebar [sidebar] [--inner SOCKET] [--outer SOCKET] [--width N] [--no-auto-size] [--no-sessions] [--no-windows] [--no-panes]
-  tmux-sidebar start|restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
+  tmux-sidebar start [-n|--new] [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
+                     [--no-sessions] [--no-windows] [--no-panes]
+  tmux-sidebar restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
                      [--no-sessions] [--no-windows] [--no-panes]
 
 SOCKET is a tmux socket name (-L), or a socket path (-S) if it contains a slash.
@@ -27,7 +29,7 @@ Defaults: --inner default, --outer mgmt, --width 12.
 keeps its pane at exactly that width as the terminal is resized (on very narrow terminals
 it is capped at a quarter of the window). resize-pane does that once, for the sidebar
 pane(s) of --outer.
-Every option has an environment variable TMUXSB_<NAME> (e.g. TMUXSB_INNER,
+The socket, config, and sidebar options have environment variables (e.g. TMUXSB_INNER,
 TMUXSB_MGMT_CONFIG, TMUXSB_WIDTH, TMUXSB_NO_PANES). Precedence: flag > env > default.
 
 sidebar (default) controls the --inner server; click a session/window/pane to
@@ -35,6 +37,7 @@ switch there; q or Ctrl-C quits.
 restart kills the --outer server (the inner one is untouched), then does start.
 start launches the management tmux (--outer): sidebar left, "tmux attach" to the
 --inner server right. Without --mgmt-config the built-in outer config is used.
+Use -n or --new to generate an outer socket name in place of --outer.
 EOF
 }
 
@@ -69,6 +72,7 @@ env_bool() {     # env_bool NAME DEFAULT   (reads $TMUXSB_NAME)
 parse_opts() {
     INNER=${TMUXSB_INNER:-default}
     OUTER=${TMUXSB_OUTER:-mgmt}
+    NEW_OUTER=0
     MGMT_CONFIG=${TMUXSB_MGMT_CONFIG:-}
     WIDTH=${TMUXSB_WIDTH:-12}
     case $WIDTH in ''|*[!0-9]*) WIDTH=12;; esac     # bad env value: ignore
@@ -91,13 +95,17 @@ parse_opts() {
         esac
         case $_n in
             h|help) usage; exit 0;;
-            no-auto-size|no-sessions|no-windows|no-panes)
+            n|new|no-auto-size|no-sessions|no-windows|no-panes)
+                case $_n in
+                    n|new) [ "$MODE" = start ] || fail "flag provided but not defined: -$_n";;
+                esac
                 if [ $_hv = 1 ]; then
                     _b=$(parse_bool "$_v") || fail "invalid boolean value \"$_v\" for -$_n"
                 else
                     _b=1
                 fi
                 case $_n in
+                    n|new) NEW_OUTER=$_b;;
                     no-auto-size) NO_AUTO_SIZE=$_b;;
                     no-sessions) NO_SESSIONS=$_b;;
                     no-windows) NO_WINDOWS=$_b;;
@@ -404,13 +412,10 @@ set -g detach-on-destroy on
 set -g remain-on-exit off
 set -gq allow-passthrough all # forward wrapped sequences from visible and hidden panes
 
-# Recognize modified keys and forward extended keys to the inner tmux.
-set -sq extended-keys on
+# Preserve modified keys for the inner tmux using CSI-u (tmux 3.5+).
+set -sq extended-keys always
 set -sq extended-keys-format csi-u
-set -as terminal-features ',xterm*:RGB:extkeys:usstyle:hyperlinks:clipboard:sync'
-
-# Send the newline shortcut used by Codex.
-bind -n S-Enter send-keys C-j
+set -as terminal-features ',xterm*:RGB:extkeys:usstyle:hyperlinks:clipboard:sync,ghostty:extkeys'
 
 # Outer shortcuts (prefix = Ctrl+A)
 bind Left  select-pane -L
@@ -439,6 +444,9 @@ run_start() {    # run_start restart?
     _restart=$1; shift
     if [ "$_restart" = 1 ]; then MODE=restart; else MODE=start; fi
     parse_opts "$@"
+    if [ -n "${TMUX:-}" ] || [ -n "${TMUX_PANE:-}" ]; then
+        die "run from outside tmux (detach first)"
+    fi
     check_width
     all_hidden && die "all sections disabled"
     command -v tmux >/dev/null 2>&1 || die "tmux not found in PATH"
@@ -450,24 +458,32 @@ run_start() {    # run_start restart?
     _target='=mgmt'
 
     if [ "$_restart" = 1 ]; then
-        # killing the outer server from inside it would kill this process too
-        _sp=$(tm "$OUTER" display-message -p '#{socket_path}' 2>/dev/null)
-        _cur=${TMUX:-}; _cur=${_cur%%,*}
-        if [ -n "$_sp" ] && [ -n "$_cur" ] && [ "$_cur" = "$_sp" ]; then
-            die "run restart from outside the outer tmux (detach first: prefix d)"
-        fi
         tm "$OUTER" kill-server >/dev/null 2>&1
     fi
-    unset TMUX                                # allow launching from inside another tmux
 
     _of=$(sock_flag "$OUTER"); _if=$(sock_flag "$INNER")
-    if tm "$OUTER" has-session -t "$_target" >/dev/null 2>&1; then
+    if [ "$NEW_OUTER" = 0 ] && tm "$OUTER" has-session -t "$_target" >/dev/null 2>&1; then
         pass_clipboard
         exec tmux "$_of" "$OUTER" attach -t "$_target"
     fi
     # make sure the inner server has a session for the sidebar to show
     if ! tm "$INNER" has-session >/dev/null 2>&1; then
-        tm "$INNER" new-session -d -s main || die "cannot start inner tmux"
+        # Another launcher may have created the session after our first probe.
+        if ! _err=$(tm "$INNER" new-session -d -s main 2>&1) &&
+            ! tm "$INNER" has-session >/dev/null 2>&1; then
+            die "cannot start inner tmux: $_err"
+        fi
+    fi
+
+    if [ "$NEW_OUTER" = 1 ]; then
+        # The launcher's PID separates concurrent starts; probe in case a PID was reused.
+        _i=1
+        while :; do
+            OUTER=mgmt-$$-$_i
+            tm "$OUTER" display-message -p '#{socket_path}' >/dev/null 2>&1 || break
+            _i=$((_i + 1))
+        done
+        _of=-L
     fi
 
     # outer config: the user's file, or the built-in one in a temp file
@@ -496,11 +512,15 @@ run_start() {    # run_start restart?
     [ "$NO_WINDOWS" = 1 ] && set -- "$@" --no-windows
     [ "$NO_PANES" = 1 ] && set -- "$@" --no-panes
     if ! tm "$OUTER" split-window -hb -l "$WIDTH" -t "$_target:" "$@"; then
+        [ "$NEW_OUTER" = 1 ] && tm "$OUTER" kill-session -t "$_target" >/dev/null 2>&1
         [ -n "$_temp" ] && rm -f "$_temp"
         die "cannot create sidebar pane"
     fi
     tm "$OUTER" select-pane -R -t "$_target:" >/dev/null 2>&1
+    # Send CSI-u Shift+Enter even to existing panes in legacy keyboard mode.
+    tm "$INNER" bind-key -n S-Enter send-keys -l "$(printf '\033[13;2u')" >/dev/null 2>&1
     [ -n "$_temp" ] && rm -f "$_temp"          # the server has read the config by now
+    [ "$NEW_OUTER" = 1 ] && printf 'tmux-sidebar: outer socket %s\n' "$OUTER" >&2
     pass_clipboard
     exec tmux "$_of" "$OUTER" attach -t "$_target"
 }

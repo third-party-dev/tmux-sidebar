@@ -312,7 +312,7 @@ pub fn run(argv: &[String]) -> ! {
         no_panes,
         rest,
         ..
-    } = config::parse(argv, false);
+    } = config::parse(argv, "sidebar");
     let inner = if rest.len() == 1 {
         rest[0].clone()
     } else {

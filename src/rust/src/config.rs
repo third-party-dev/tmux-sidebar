@@ -5,6 +5,7 @@ use std::process::exit;
 pub struct Opts {
     pub inner: String,
     pub outer: String,
+    pub new_outer: bool,
     pub mgmt_config: String,
     pub width: i64,
     pub no_auto_size: bool,
@@ -21,7 +22,9 @@ pub fn usage() {
   tmux-sidebar version
   tmux-sidebar resize-pane [--outer SOCKET] [--width N]
   tmux-sidebar [sidebar] [--inner SOCKET] [--outer SOCKET] [--width N] [--no-auto-size] [--no-sessions] [--no-windows] [--no-panes]
-  tmux-sidebar start|restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
+  tmux-sidebar start [-n|--new] [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
+                     [--no-sessions] [--no-windows] [--no-panes]
+  tmux-sidebar restart [--inner SOCKET] [--outer SOCKET] [--mgmt-config FILE] [--width N] [--no-auto-size]
                      [--no-sessions] [--no-windows] [--no-panes]
 
 SOCKET is a tmux socket name (-L), or a socket path (-S) if it contains a slash.
@@ -30,14 +33,15 @@ Defaults: --inner default, --outer mgmt, --width 12.
 keeps its pane at exactly that width as the terminal is resized (on very narrow terminals
 it is capped at a quarter of the window). resize-pane does that once, for the sidebar
 pane(s) of --outer.
-Every option has an environment variable TMUXSB_<NAME> (e.g. TMUXSB_INNER,
+The socket, config, and sidebar options have environment variables (e.g. TMUXSB_INNER,
 TMUXSB_MGMT_CONFIG, TMUXSB_WIDTH, TMUXSB_NO_PANES). Precedence: flag > env > default.
 
 sidebar (default) controls the --inner server; click a session/window/pane to
 switch there; q or Ctrl-C quits.
 restart kills the --outer server (the inner one is untouched), then does start.
 start launches the management tmux (--outer): sidebar left, \"tmux attach\" to the
---inner server right. Without --mgmt-config the built-in outer config is used."
+--inner server right. Without --mgmt-config the built-in outer config is used.
+Use -n or --new to generate an outer socket name in place of --outer."
     );
 }
 
@@ -74,11 +78,12 @@ fn fail(msg: &str) -> ! {
     exit(2);
 }
 
-/// Parse `argv`. `start_opts` enables --mgmt-config and --width.
-pub fn parse(argv: &[String], start_opts: bool) -> Opts {
+/// Management commands accept --mgmt-config. Only start accepts --new.
+pub fn parse(argv: &[String], command: &str) -> Opts {
     let mut o = Opts {
         inner: env_str("INNER", "default"),
         outer: env_str("OUTER", "mgmt"),
+        new_outer: false,
         mgmt_config: env_str("MGMT_CONFIG", ""),
         width: env_int("WIDTH", 12),
         no_auto_size: env_bool("NO_AUTO_SIZE", false),
@@ -110,11 +115,17 @@ pub fn parse(argv: &[String], start_opts: bool) -> Opts {
             usage();
             exit(0);
         }
+        let name = if command == "start" && name == "n" {
+            "new"
+        } else {
+            name
+        };
         let is_bool = matches!(
             name,
             "no-auto-size" | "no-sessions" | "no-windows" | "no-panes"
-        );
-        let is_str = matches!(name, "inner" | "outer") || (start_opts && name == "mgmt-config");
+        ) || (command == "start" && name == "new");
+        let is_str = matches!(name, "inner" | "outer")
+            || (matches!(command, "start" | "restart") && name == "mgmt-config");
         let is_int = name == "width";
         if !(is_bool || is_str || is_int) {
             fail(&format!("flag provided but not defined: -{name}"));
@@ -131,7 +142,7 @@ pub fn parse(argv: &[String], start_opts: bool) -> Opts {
             }
         };
         match name {
-            "no-auto-size" | "no-sessions" | "no-windows" | "no-panes" => {
+            "new" | "no-auto-size" | "no-sessions" | "no-windows" | "no-panes" => {
                 let b = match &value {
                     None => true,
                     Some(v) => parse_bool(v).unwrap_or_else(|| {
@@ -139,6 +150,7 @@ pub fn parse(argv: &[String], start_opts: bool) -> Opts {
                     }),
                 };
                 match name {
+                    "new" => o.new_outer = b,
                     "no-auto-size" => o.no_auto_size = b,
                     "no-sessions" => o.no_sessions = b,
                     "no-windows" => o.no_windows = b,
