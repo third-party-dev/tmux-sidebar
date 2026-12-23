@@ -9,7 +9,7 @@
 # Limits: awk length/substr are byte-based in some awks (mawk, busybox without
 # Unicode), so a long non-ASCII name may be cut mid-character.
 
-TMUXSB_VERSION=0.1.0     # keep equal to version in ../rust/Cargo.toml
+TMUXSB_VERSION=0.1.1     # keep equal to version in ../rust/Cargo.toml
 SEP='<|>'                # printable on purpose: newer tmux escapes control characters
 
 usage() {
@@ -402,6 +402,15 @@ set -g focus-events on
 set -g default-terminal "tmux-256color"
 set -g detach-on-destroy on
 set -g remain-on-exit off
+set -gq allow-passthrough all # forward wrapped sequences from visible and hidden panes
+
+# Recognize modified keys and forward extended keys to the inner tmux.
+set -sq extended-keys on
+set -sq extended-keys-format csi-u
+set -as terminal-features ',xterm*:RGB:extkeys:usstyle:hyperlinks:clipboard:sync'
+
+# Send the newline shortcut used by Codex.
+bind -n S-Enter send-keys C-j
 
 # Outer shortcuts (prefix = Ctrl+A)
 bind Left  select-pane -L
@@ -412,6 +421,19 @@ EOF
 }
 
 sock_flag() { case $1 in */*) echo -S;; *) echo -L;; esac; }
+
+# Make the outer server forward the clipboard to the terminal. Set at run time,
+# before attaching, so it also covers --mgmt-config and a running server.
+# Failures are ignored: older tmux lacks some of these.
+pass_clipboard() {
+    # accept OSC 52 from the panes and forward it
+    tm "$OUTER" set-option -s -g set-clipboard on >/dev/null 2>&1
+    # assume the terminal takes OSC 52; a fixed index never piles up
+    tm "$OUTER" set-option -s -g 'terminal-features[100]' '*:clipboard' >/dev/null 2>&1
+    # DCS-wrapped sequences; "all" (tmux 3.4+) includes hidden panes
+    tm "$OUTER" set-option -s -g allow-passthrough on >/dev/null 2>&1
+    tm "$OUTER" set-option -s -g allow-passthrough all >/dev/null 2>&1
+}
 
 run_start() {    # run_start restart?
     _restart=$1; shift
@@ -440,6 +462,7 @@ run_start() {    # run_start restart?
 
     _of=$(sock_flag "$OUTER"); _if=$(sock_flag "$INNER")
     if tm "$OUTER" has-session -t "$_target" >/dev/null 2>&1; then
+        pass_clipboard
         exec tmux "$_of" "$OUTER" attach -t "$_target"
     fi
     # make sure the inner server has a session for the sidebar to show
@@ -478,6 +501,7 @@ run_start() {    # run_start restart?
     fi
     tm "$OUTER" select-pane -R -t "$_target:" >/dev/null 2>&1
     [ -n "$_temp" ] && rm -f "$_temp"          # the server has read the config by now
+    pass_clipboard
     exec tmux "$_of" "$OUTER" attach -t "$_target"
 }
 

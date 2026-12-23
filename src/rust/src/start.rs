@@ -51,6 +51,23 @@ fn args(parts: &[&[String]], tail: &[&str]) -> Vec<String> {
     v
 }
 
+/// Make the outer server forward the clipboard to the terminal. Set at run time,
+/// before attaching, so it also covers --mgmt-config and a running server.
+/// Failures are ignored: older tmux lacks some of these.
+fn pass_clipboard(out: &[String]) {
+    for opt in [
+        // accept OSC 52 from the panes and forward it
+        ["set-clipboard", "on"],
+        // assume the terminal takes OSC 52; a fixed index never piles up
+        ["terminal-features[100]", "*:clipboard"],
+        // DCS-wrapped sequences; "all" (tmux 3.4+) includes hidden panes
+        ["allow-passthrough", "on"],
+        ["allow-passthrough", "all"],
+    ] {
+        quiet_ok(&args(&[out], &["set-option", "-s", "-g", opt[0], opt[1]]));
+    }
+}
+
 fn temp_conf() -> std::io::Result<PathBuf> {
     let dir = std::env::temp_dir();
     let nanos = std::time::SystemTime::now()
@@ -119,6 +136,7 @@ pub fn run(argv: &[String], restart: bool) -> ! {
     std::env::remove_var("TMUX"); // allow launching from inside another tmux
 
     let attach = || -> ! {
+        pass_clipboard(&out);
         let e = Command::new("tmux")
             .args(&out)
             .args(["attach", "-t", &target])

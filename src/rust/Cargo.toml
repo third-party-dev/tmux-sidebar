@@ -1,6 +1,6 @@
 [package]
 name = "tmux-sidebar"
-version = "0.1.0"   # the one place the version lives
+version = "0.1.1"   # the one place the version lives
 edition = "2021"
 description = "Mouse-driven sidebar for tmux"
 publish = false

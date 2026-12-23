@@ -50,6 +50,38 @@ absent). If the outer session already exists it just attaches. The built-in oute
 config (`src/rust/conf/outer.tmux.conf`, embedded in the binary) uses prefix Ctrl+A so the
 inner tmux keeps Ctrl+B: `Ctrl+A d` detach, `Ctrl+A q` kill, `Ctrl+A Left/Right` change pane.
 
+The built-in outer config enables tmux extended keys and maps Shift+Enter
+to Ctrl+J for newline in Codex. The binding applies to all apps reached through
+the outer server. With tmux 3.5 or later, add these options to the inner tmux
+config so it requests extended keys from the outer tmux and forwards them in
+CSI-u format:
+
+```tmux
+set -s extended-keys on
+set -s extended-keys-format csi-u
+set -as terminal-features 'tmux-256color:extkeys'
+```
+
+With `--mgmt-config`, copy the extended-key settings from
+`src/rust/conf/outer.tmux.conf` and match the inner `terminal-features` entry
+to the outer config's `default-terminal`. Reload the inner config, run the
+updated `tmux-sidebar restart` from outside the outer tmux, and restart Claude
+Code.
+
+Your terminal must send a distinct sequence for Shift+Enter. If you use Kitty
+and Shift+Enter still arrives as Enter, add this mapping to `kitty.conf`:
+
+```conf
+map shift+enter send_text all \x1b[13;2u
+```
+
+Clipboard: before every attach, `start` sets `set-clipboard on`, the `clipboard` terminal
+feature and `allow-passthrough` on the outer server (also with `--mgmt-config`), so OSC 52
+from the inner tmux reaches your terminal. This lets any program in a pane that gets that
+far write your clipboard. For programs running *inside* the inner tmux, the inner server
+also needs `set -s set-clipboard on` (and `set -g allow-passthrough on` if they wrap
+OSC 52 for tmux); tmux-sidebar does not change the inner server's options.
+
 `restart` takes the same options as `start`: it kills the `--outer` server (the inner server and its sessions are untouched) and then starts afresh. Run it from outside the outer tmux; from inside it refuses, since it would kill itself.
 
 ## Shell variant
@@ -109,17 +141,17 @@ The run takes about a minute. The `-t` is needed so asciinema has a terminal.
 
 ## Releasing
 
-The version lives in **one place**: `version` in `src/rust/Cargo.toml` (currently `0.1.0`). It is
-compiled into the binary (`tmux-sidebar version`) and used for the archive names. The release tag
-must be `v` + that number, and the release workflow fails if they differ.
+The release version is `version` in `src/rust/Cargo.toml`. It is compiled into the binary
+(`tmux-sidebar version`) and used for the archive names. `Cargo.lock` and the shell variant
+record it too, so change it with `./bump-version.sh`. The release tag must be `v` + that number,
+and the release workflow fails if they differ.
 
 Also refresh `assets/demo.gif` if the UI changed:
 `cp demo/out/demo.gif assets/demo.gif` after re-running the demo.
 
-    # 1. bump the version (Cargo.lock records it too, and the build uses --locked)
-    sed -i 's/^version = "[^"]*"/version = "0.2.0"/' src/rust/Cargo.toml
-    (cd src/rust && cargo update --workspace)      # or edit the tmux-sidebar entry in Cargo.lock by hand
-    git add src/rust/Cargo.toml src/rust/Cargo.lock
+    # 1. bump the version: major, minor, patch or an explicit X.Y.Z
+    ./bump-version.sh 0.2.0
+    git add src/rust/Cargo.toml src/rust/Cargo.lock src/sh/tmux-sidebar.sh
     git commit -m "Release 0.2.0"
 
     # 2. build check: pushing to the publish branch runs .github/workflows/build.yml
